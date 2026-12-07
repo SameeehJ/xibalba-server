@@ -323,8 +323,8 @@ CombatDamage Combat::getCombatDamage(const std::shared_ptr<Creature> &creature, 
 
 	// Vocation Adjustment: Sorcerer elemental-stance bonus + next-spell conversion (covers every
 	// player spell formula, so it runs outside the value-callback branch above).
-	if (attackerPlayer) {
-		applyElementalStance(attackerPlayer, damage);
+	if (casterPlayer) {
+		applyElementalStance(casterPlayer, damage);
 	}
 
 	return damage;
