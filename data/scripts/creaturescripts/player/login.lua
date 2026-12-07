@@ -204,6 +204,19 @@ function playerLoginGlobal.onLogin(player)
 			kv:set("monk-basic-atk-bonus", 10)
 		end
 	end
+	-- 15.25 Vocation Adjustments: restaura las posturas activas de la sesion anterior.
+	if player.setStance then
+		local stanceKv = player:kv():scoped("stance")
+		local primary = stanceKv:get("primary")
+		if primary and primary > 0 then
+			player:setStance(primary)
+		end
+		local elemental = stanceKv:get("elemental")
+		if elemental and elemental > 0 then
+			player:setElementalStance(elemental)
+		end
+	end
+
 	return true
 end
 

@@ -5,10 +5,9 @@ combat:setParameter(COMBAT_PARAM_AGGRESSIVE, 0)
 combat:setParameter(COMBAT_PARAM_TARGETCASTERORTOPMOST, 1)
 combat:setParameter(COMBAT_PARAM_DISPEL, CONDITION_PARALYZE)
 
-function onGetFormulaValues(player, level, maglevel)
-	local min = (level / 5) + (maglevel * 7.3) + 42
-	local max = (level / 5) + (maglevel * 12.4) + 90
-	return min, max
+function onGetFormulaValues(player, level, maglevel, basePower)
+	-- 15.25 Vocation Adjustments: base power 250 y bono de nivel nuevo
+	return calculateHealingSpellDamage(level, maglevel, basePower or 250)
 end
 
 combat:setCallback(CALLBACK_PARAM_LEVELMAGICVALUE, "onGetFormulaValues")
@@ -34,6 +33,14 @@ function rune.onCastSpell(creature, var, isHotkey)
 		return false
 	end
 
+	-- 15.25 Vocation Adjustments: la ultimate healing rune ya no se puede usar en otros personajes
+	local target = Creature(var:getNumber())
+	if target and target:isPlayer() and target:getId() ~= player:getId() then
+		player:sendCancelMessage("You may only use this rune on yourself.")
+		player:getPosition():sendMagicEffect(CONST_ME_POFF)
+		return false
+	end
+
 	return combat:execute(player, var)
 end
 
@@ -46,6 +53,7 @@ rune:runeId(3160)
 rune:allowFarUse(true)
 rune:charges(1)
 rune:level(24)
+rune:basePower(250)
 rune:magicLevel(4)
 rune:cooldown(1 * 1000)
 rune:groupCooldown(1 * 1000)

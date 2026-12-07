@@ -20,8 +20,21 @@ Rama de prueba: la VPS sigue con Canary oficial hasta que se cambie su `.env`.
 - Charms ofensivos solo en el objetivo principal.
 - Flechas de area: tipos de disparo shatterstorm/firestorm/terrastorm/froststorm/thunderstormarrow.
 
+## Paso 2: hechizos y datos
+
+- Hechizos nuevos: Shield Bash, Shield Slam (knight), Divine Barrage, Ethereal Barrage (paladin),
+  Death Echo (sorcerer), Forked Glacier, Forked Thorns (druid), Thousand Fist Blows (monk, al estilo
+  de los hechizos de monk de Canary).
+- Posturas como hechizos: Protector, Blood Rage, Sharpshooter, Divine Defiance, Aura of Sapped
+  Strength, Aura of Exposed Weakness, Master of Flames/Thunder/Decay, Shared Conservation,
+  Elemental Synthesis. `login.lua` las restaura.
+- Hechizos y runas ajustados con `spell:basePower` y las formulas nuevas de `register_spells.lua`
+  (`calculateBaseDamageHealing`, `calculateMagicSpellDamage`, `calculateHealingSpellDamage`, ...).
+  La ultimate healing rune ya no se usa en otros personajes.
+- Flechas de area (items 53168-53172) con su script en `data/scripts/weapons/scripts`.
+- Los hechizos de monk se quedan como en Canary (su sistema de monk es distinto al de Crystal).
+
 ## Pendiente
 
-- Paso 2: hechizos (8 nuevos, posturas como hechizos, ajustados), runas, flechas en items.xml,
-  `login.lua` que restaura posturas, `calculateBaseDamageHealing` en Lua.
-- Wheel (`io_wheel.cpp`: aumentos nuevos) y aura de virtud del monk.
+- Wheel (`io_wheel.cpp`: aumentos de los hechizos nuevos) y aura de virtud del monk en party.
+- Divine Grenade con modos de mira.

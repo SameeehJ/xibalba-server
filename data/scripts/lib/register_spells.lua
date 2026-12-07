@@ -75,6 +75,12 @@ AREA_WAVE6 = {
 	{ 0, 0, 0, 0, 0 },
 }
 
+AREA_FRONT_SWEEP_WOD = {
+	{ 0, 0, 0, 0, 0 },
+	{ 0, 1, 3, 1, 0 },
+	{ 0, 1, 0, 1, 0 },
+}
+
 AREA_WAVE7 = {
 	{ 1, 1, 1, 1, 1 },
 	{ 1, 1, 1, 1, 1 },
@@ -142,6 +148,14 @@ AREADIAGONAL_WAVE6 = {
 	{ 0, 0, 1 },
 	{ 0, 3, 0 },
 	{ 1, 0, 0 },
+}
+
+AREADIAGONAL_FRONT_SWEEP_WOD = {
+	{ 0, 0, 0, 0, 1 },
+	{ 0, 0, 0, 1, 0 },
+	{ 0, 0, 3, 0, 0 },
+	{ 0, 1, 0, 0, 0 },
+	{ 1, 0, 0, 0, 0 },
 }
 
 AREADIAGONAL_WAVE7 = {
@@ -716,4 +730,68 @@ function Player:conjureItem(reagentId, conjureId, conjureCount, effect)
 
 	self:getPosition():sendMagicEffect(item:getType():isRune() and CONST_ME_MAGIC_RED or effect)
 	return true
+end
+
+-- 15.25 Vocation Adjustments (portado de Crystal Server #788): formulas con "base power"
+function calculateBaseDamageHealing(level)
+	local step = math.floor((math.sqrt(2 * level + 2025) + 5) / 10)
+	return math.floor((level + 1000) / step) + 50 * step - 450
+end
+
+function calculateAttackValue(player, attackSkill, weaponDamage)
+	local flatBonus = calculateBaseDamageHealing(player:getLevel())
+
+	local fightModeMultiplier = 1.2
+	local fightFactor = math.floor(fightModeMultiplier * weaponDamage)
+	local skillFactor = (attackSkill + 4) / 28
+	return flatBonus + (fightFactor * skillFactor)
+end
+
+function calculateMonkSpellDamage(player, attackSkill, weaponDamage, basePower, spellFactor)
+	local attackValue = calculateAttackValue(player, attackSkill, weaponDamage)
+	local total = (basePower * attackValue) / 100 + (spellFactor * attackValue)
+	return total
+end
+
+function calculateKnightHealing(player, magicLevel, basePower, mlMin, mlMax, shieldCoeff, levelMultiplier)
+	levelMultiplier = levelMultiplier or 1
+	local shielding = player:getEffectiveSkillLevel(SKILL_SHIELD) or 0
+	local common = calculateBaseDamageHealing(player:getLevel()) * levelMultiplier + shielding * shieldCoeff + basePower
+	return common + magicLevel * mlMin, common + magicLevel * mlMax
+end
+
+function calculateLevelMagicDamage(level, magicLevel, minMlCoeff, maxMlCoeff, minOffset, maxOffset)
+	local levelBonus = calculateBaseDamageHealing(level)
+	local min = levelBonus + magicLevel * minMlCoeff + minOffset
+	local max = levelBonus + magicLevel * maxMlCoeff + maxOffset
+	return min, max
+end
+
+function calculateMagicSpellDamage(level, magicLevel, basePower)
+	local levelBonus = calculateBaseDamageHealing(level)
+	local mlvlMultiplier = math.sqrt(basePower * 0.4)
+	local flatTerm = basePower / 6
+	local avg = levelBonus + magicLevel * mlvlMultiplier + flatTerm
+	local min = math.floor(avg * 0.88)
+	local max = math.floor(avg * 1.12)
+	return min, max
+end
+
+function calculateHealingSpellDamage(level, magicLevel, basePower)
+	local levelBonus = calculateBaseDamageHealing(level)
+	local min = levelBonus + magicLevel * (basePower * 7.3 / 250) + 42
+	local max = levelBonus + magicLevel * (basePower * 12.4 / 250) + 90
+	return math.floor(min), math.ceil(max)
+end
+
+function spellSkillDamage(basePower, level, skill, atk)
+	local levelBonus = calculateBaseDamageHealing(level)
+	local avg = levelBonus + (basePower / 1000) * skill * atk + basePower / 6
+	return avg
+end
+
+function spellMagicDamage(basePower, level, maglevel)
+	local levelBonus = calculateBaseDamageHealing(level)
+	local avg = levelBonus + (basePower / 25) * maglevel + basePower / 6
+	return avg
 end
