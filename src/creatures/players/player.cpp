@@ -786,9 +786,13 @@ int32_t Player::getDefense(bool sendToClient /* = false*/) const {
 	}
 
 	if (shield) {
+		// Vocation Adjustment 15.25: sin modos de combate; escudos +30% de defensa y spellbooks +60%.
+		const int32_t baseShieldDefense = shield->isSpellBook()
+			? (shield->getDefense() * 160) / 100
+			: (shield->getDefense() * 130) / 100;
 		defenseValue = (weapon != nullptr)
-			? shield->getDefense() + weapon->getExtraDefense()
-			: shield->getDefense();
+			? baseShieldDefense + weapon->getExtraDefense()
+			: baseShieldDefense;
 		// Wheel of destiny - Combat Mastery
 		if (shield->getDefense() > 0) {
 			defenseValue += wheel().getMajorStatConditional("Combat Mastery", WheelMajor_t::DEFENSE);
@@ -825,7 +829,11 @@ uint16_t Player::getDefenseEquipment() const {
 	}
 
 	if (shield) {
-		defenseValue = weapon != nullptr ? shield->getDefense() + weapon->getExtraDefense() : shield->getDefense();
+		// Vocation Adjustment 15.25: igual que getDefense() (+30% escudo / +60% spellbook).
+		const int32_t baseShieldDefense = shield->isSpellBook()
+			? (shield->getDefense() * 160) / 100
+			: (shield->getDefense() * 130) / 100;
+		defenseValue = weapon != nullptr ? baseShieldDefense + weapon->getExtraDefense() : baseShieldDefense;
 		if (shield->getDefense() > 0) {
 			defenseValue += wheel().getMajorStatConditional("Combat Mastery", WheelMajor_t::DEFENSE);
 		}
@@ -838,16 +846,11 @@ uint16_t Player::getDefenseEquipment() const {
 }
 
 float Player::getAttackFactor() const {
-	switch (fightMode) {
-		case FIGHTMODE_ATTACK:
-			return 1.0f;
-		case FIGHTMODE_BALANCED:
-			return 0.75f;
-		case FIGHTMODE_DEFENSE:
-			return 0.5f;
-		default:
-			return 1.0f;
-	}
+	// Vocation Adjustment: combat-mode removal compensation. Fight modes are gone
+	// (parseFightModes hardcodes FIGHTMODE_ATTACK), so apply a flat +20% here -- this
+	// factor multiplies into every weapon getWeaponDamage (melee, distance, ammo, fist).
+	// Wands ignore attackFactor and spells use magic level, so neither is affected.
+	return 1.2f;
 }
 
 float Player::getDefenseFactor(bool sendToClient /* = false*/) const {
@@ -917,6 +920,12 @@ std::unordered_set<PlayerIcon> Player::getClientIcons() {
 				return icons;
 			}
 		}
+	}
+
+	// Vocation Adjustment: show the "Monk's Virtue bonus" special-condition icon while this player carries
+	// an active monk virtue aura (a member near a serene monk, or the serene monk itself).
+	if (getMonkAuraVocMask() != 0 && icons.size() < 9) {
+		icons.insert(PlayerIcon::MonksVirtueBonus);
 	}
 
 	if (pzLocked && icons.size() < 9) {
@@ -3892,6 +3901,20 @@ bool Player::hasShield() const {
 
 	const auto &itemRight = inventory[CONST_SLOT_RIGHT];
 	if (itemRight && itemRight->getWeaponType() == WEAPON_SHIELD) {
+		return true;
+	}
+	return false;
+}
+
+bool Player::hasRealShield() const {
+	// Like hasShield() but excludes spellbooks, which this engine types as WEAPON_SHIELD too.
+	const auto &itemLeft = inventory[CONST_SLOT_LEFT];
+	if (itemLeft && itemLeft->getWeaponType() == WEAPON_SHIELD && !itemLeft->isSpellBook()) {
+		return true;
+	}
+
+	const auto &itemRight = inventory[CONST_SLOT_RIGHT];
+	if (itemRight && itemRight->getWeaponType() == WEAPON_SHIELD && !itemRight->isSpellBook()) {
 		return true;
 	}
 	return false;
@@ -7621,6 +7644,15 @@ int32_t Player::getSpecializedMagicLevel(CombatType_t combat, bool useCharges) c
 				g_game().transformItem(item, item->getID(), charges - 1);
 			}
 		}
+	}
+
+	// Vocation Adjustment 15.25: Divine Defiance (paladin) da 7.5% del distance como magic level
+	// sagrado y de curacion; Elemental Synthesis (druid) da 10% del magic level como hielo y tierra.
+	if (getStance() == STANCE_DIVINE_DEFIANCE && (combat == COMBAT_HOLYDAMAGE || combat == COMBAT_HEALING)) {
+		result += static_cast<int32_t>(getSkillLevel(SKILL_DISTANCE) * 0.075);
+	}
+	if (getStance() == STANCE_ELEMENTAL_SYNTHESIS && (combat == COMBAT_ICEDAMAGE || combat == COMBAT_EARTHDAMAGE)) {
+		result += static_cast<int32_t>(getMagicLevel() * 0.10);
 	}
 
 	return result;
@@ -13256,6 +13288,158 @@ void Player::setVirtue(Virtue_t newVirtue, bool notifyClient /* = true */) {
 		sendSkills();
 		sendMonkData(MonkData_t::Virtue, enumToValue(virtue));
 	}
+}
+
+// ---------------------------------------------------------------------------
+// 15.25 Vocation Adjustments: posturas (stances). Portado de Crystal Server (#788)
+// y adaptado a Canary (la virtud del monk sigue por sendMonkData).
+// ---------------------------------------------------------------------------
+bool Player::isElementalStance(Stance_t stance) {
+	return stance == STANCE_MASTER_OF_FLAMES || stance == STANCE_MASTER_OF_THUNDER || stance == STANCE_MASTER_OF_DECAY;
+}
+
+uint16_t Player::getStanceSpellId(Stance_t stance) {
+	switch (stance) {
+		case STANCE_PROTECTOR:
+			return 132;
+		case STANCE_BLOOD_RAGE:
+			return 133;
+		case STANCE_SHARPSHOOTER:
+			return 313;
+		case STANCE_DIVINE_DEFIANCE:
+			return 314;
+		case STANCE_MASTER_OF_FLAMES:
+			return 304;
+		case STANCE_MASTER_OF_THUNDER:
+			return 305;
+		case STANCE_MASTER_OF_DECAY:
+			return 306;
+		case STANCE_SAP_STRENGTH:
+			return 311;
+		case STANCE_EXPOSE_WEAKNESS:
+			return 312;
+		case STANCE_SHARED_CONSERVATION:
+			return 309;
+		case STANCE_ELEMENTAL_SYNTHESIS:
+			return 319;
+		default:
+			return 0;
+	}
+}
+
+bool Player::isStanceCompatibleWithVocation(Stance_t stance, uint16_t vocationBaseId) {
+	switch (stance) {
+		case STANCE_NONE:
+			return true;
+		case STANCE_PROTECTOR:
+		case STANCE_BLOOD_RAGE:
+			return vocationBaseId == VOCATION_KNIGHT;
+		case STANCE_DIVINE_DEFIANCE:
+		case STANCE_SHARPSHOOTER:
+			return vocationBaseId == VOCATION_PALADIN;
+		case STANCE_EXPOSE_WEAKNESS:
+		case STANCE_SAP_STRENGTH:
+		case STANCE_MASTER_OF_FLAMES:
+		case STANCE_MASTER_OF_THUNDER:
+		case STANCE_MASTER_OF_DECAY:
+			return vocationBaseId == VOCATION_SORCERER;
+		case STANCE_SHARED_CONSERVATION:
+		case STANCE_ELEMENTAL_SYNTHESIS:
+			return vocationBaseId == VOCATION_DRUID;
+		default:
+			return false;
+	}
+}
+
+std::vector<uint16_t> Player::buildActiveStanceSpellIds() const {
+	std::vector<uint16_t> ids;
+	// El sorcerer puede tener dos a la vez: la de debilitar (m_stancePrimary) y la elemental.
+	for (const auto stance : { m_stancePrimary, m_stanceElemental }) {
+		if (stance != STANCE_NONE) {
+			const uint16_t id = getStanceSpellId(stance);
+			if (id != 0) {
+				ids.push_back(id);
+			}
+		}
+	}
+	return ids;
+}
+
+void Player::sendStanceProtocol() const {
+	if (client) {
+		// Siempre se manda el conjunto completo: el cliente reemplaza lo que marca.
+		client->sendStanceProtocol(buildActiveStanceSpellIds());
+	}
+}
+
+bool Player::setStance(Stance_t stance) {
+	if (isElementalStance(stance)) {
+		return false; // las elementales van por setElementalStance
+	}
+	if (stance == m_stancePrimary) {
+		// volver a elegir la misma la apaga
+		if (m_stancePrimary == STANCE_NONE) {
+			return false;
+		}
+		m_stancePrimary = STANCE_NONE;
+		sendStanceProtocol();
+		sendSkills();
+		return true;
+	}
+	if (stance != STANCE_NONE && (!vocation || !isStanceCompatibleWithVocation(stance, vocation->getBaseId()))) {
+		return false;
+	}
+	m_stancePrimary = stance;
+	sendStanceProtocol();
+	sendSkills();
+	return true;
+}
+
+bool Player::setElementalStance(Stance_t stance) {
+	if (stance != STANCE_NONE && (!vocation || vocation->getBaseId() != VOCATION_SORCERER || !isElementalStance(stance))) {
+		return false;
+	}
+	// cambiar o apagar la postura elemental cancela la conversion pendiente
+	m_pendingElementConversion = COMBAT_NONE;
+	if (stance == m_stanceElemental) {
+		if (m_stanceElemental == STANCE_NONE) {
+			return false;
+		}
+		m_stanceElemental = STANCE_NONE;
+		sendStanceProtocol();
+		sendSkills();
+		return true;
+	}
+	m_stanceElemental = stance;
+	sendStanceProtocol();
+	sendSkills();
+	return true;
+}
+
+void Player::persistStances() {
+	// Las posturas se quedan al salir y se restauran al entrar (login.lua).
+	kv()->scoped("stance")->set("primary", static_cast<int>(m_stancePrimary));
+	kv()->scoped("stance")->set("elemental", static_cast<int>(m_stanceElemental));
+}
+
+uint8_t Player::getMonkAuraVocMask() const {
+	// La proyecta Game::projectMonkVirtueAura cada segundo; caduca si no se refresca.
+	return (m_monkAuraExpiry >= OTSYS_TIME()) ? m_monkAuraVocMask : 0;
+}
+
+void Player::setMonkAuraVocMask(uint8_t mask) {
+	const bool wasActive = (m_monkAuraVocMask != 0) && (m_monkAuraExpiry >= OTSYS_TIME());
+	m_monkAuraVocMask = mask;
+	m_monkAuraExpiry = OTSYS_TIME() + 2500;
+	if (wasActive != (mask != 0)) {
+		sendIcons();
+	}
+}
+
+uint8_t Player::getMonkShrineCount() const {
+	// Way of the Monk (Canary): cada santuario honrado suma 1 a "monk-basic-atk-bonus".
+	const auto value = kv()->get("monk-basic-atk-bonus");
+	return value ? static_cast<uint8_t>(std::clamp<int>(static_cast<int>(value->getNumber()), 0, 255)) : 0;
 }
 
 void Player::setSerene(bool b, int32_t ticks /* = -1 */) {

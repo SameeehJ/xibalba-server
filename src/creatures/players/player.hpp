@@ -212,6 +212,31 @@ public:
 	 */
 	void setVirtue(Virtue_t virtue, bool notifyClient = true);
 
+	// 15.25 Vocation Adjustments: posturas (stances) persistentes de cada vocacion
+	void sendStanceProtocol() const;
+	std::vector<uint16_t> buildActiveStanceSpellIds() const;
+	Stance_t getStance() const {
+		return m_stancePrimary;
+	}
+	Stance_t getElementalStance() const {
+		return m_stanceElemental;
+	}
+	CombatType_t getPendingElementConversion() const {
+		return m_pendingElementConversion;
+	}
+	void setPendingElementConversion(CombatType_t type) {
+		m_pendingElementConversion = type;
+	}
+	uint8_t getMonkAuraVocMask() const;
+	void setMonkAuraVocMask(uint8_t mask);
+	uint8_t getMonkShrineCount() const;
+	bool setStance(Stance_t stance);
+	bool setElementalStance(Stance_t stance);
+	void persistStances();
+	static bool isStanceCompatibleWithVocation(Stance_t stance, uint16_t vocationBaseId);
+	static uint16_t getStanceSpellId(Stance_t stance);
+	static bool isElementalStance(Stance_t stance);
+
 	/**
 	 * @brief Sets the player's serene state.
 	 * @param b Whether the player is serene.
@@ -635,6 +660,37 @@ public:
 	const Position &getLoginPosition() const {
 		return loginPosition;
 	}
+
+	// Spell crosshair/cursor aim tile (sent by the 15.25 client in the say packet tail).
+	void setSpellAimPosition(const Position &pos) {
+		m_spellAimPosition = pos;
+		m_hasSpellAim = true;
+	}
+	void clearSpellAimPosition() {
+		m_hasSpellAim = false;
+	}
+	bool hasSpellAimPosition() const {
+		return m_hasSpellAim;
+	}
+	const Position &getSpellAimPosition() const {
+		return m_spellAimPosition;
+	}
+
+	// Vocation Adjustment: Mana Buffer (Sorcerer/Druid) -- gates the 25% max-mana tax to once per 2s.
+	int64_t getManaBufferTaxTime() const {
+		return m_manaBufferTaxTime;
+	}
+	void setManaBufferTaxTime(int64_t t) {
+		m_manaBufferTaxTime = t;
+	}
+	void setManaBufferSurvived(bool value) {
+		m_manaBufferSurvived = value;
+	}
+	bool consumeManaBufferSurvived() {
+		const bool survived = m_manaBufferSurvived;
+		m_manaBufferSurvived = false;
+		return survived;
+	}
 	const Position &getTemplePosition() const;
 	std::shared_ptr<Town> getTown() const;
 	void setTown(const std::shared_ptr<Town> &newTown);
@@ -765,6 +821,7 @@ public:
 	bool isImmune(CombatType_t type) const override;
 	bool isImmune(ConditionType_t type) const override;
 	bool hasShield() const;
+	bool hasRealShield() const;
 	bool isAttackable() const override;
 	void beginBatchUpdate();
 	void endBatchUpdate();
@@ -1712,6 +1769,10 @@ private:
 	LightInfo itemsLight;
 	Position loginPosition;
 	Position lastWalkthroughPosition;
+	Position m_spellAimPosition;
+	bool m_hasSpellAim = false;
+	int64_t m_manaBufferTaxTime = 0;
+	bool m_manaBufferSurvived = false; // transient: Mana Buffer absorbed a lethal hit this combatChangeHealth pass
 
 	time_t lastLoginSaved = 0;
 	time_t lastLogout = 0;
@@ -1932,6 +1993,12 @@ private:
 
 	void triggerMomentum();
 	void triggerTranscendence();
+
+	Stance_t m_stancePrimary = STANCE_NONE; // una postura (para el sorcerer: la de debilitar)
+	Stance_t m_stanceElemental = STANCE_NONE; // solo sorcerer (Master of Flames/Thunder/Decay)
+	CombatType_t m_pendingElementConversion = COMBAT_NONE; // Master-of-*: convierte el SIGUIENTE hechizo de otro elemento
+	uint8_t m_monkAuraVocMask = 0; // aura de virtud del monk: mascara (1 << baseId) de bonos activos aqui
+	int64_t m_monkAuraExpiry = 0; // OTSYS_TIME() hasta el que vale m_monkAuraVocMask
 
 	friend class Game;
 	friend class SaveManager;

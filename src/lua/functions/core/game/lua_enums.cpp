@@ -73,6 +73,7 @@ void LuaEnums::init(lua_State* L) {
 	initCombatFormulaEnums(L);
 	initDirectionEnums(L);
 	initVirtueEnums(L);
+	initStanceEnums(L);
 	initMonkSpellTypeEnums(L);
 	initFactionEnums(L);
 	initConditionEnums(L);
@@ -483,6 +484,11 @@ void LuaEnums::initConstAniEnums(lua_State* L) {
 	registerEnum(L, CONST_ANI_ROYALSTAR);
 	registerEnum(L, CONST_ANI_CANDYCANE);
 	registerEnum(L, CONST_ANI_CHERRYBOMB);
+	registerEnum(L, CONST_ANI_SHATTERSTORMARROW);
+	registerEnum(L, CONST_ANI_FIRESTORMARROW);
+	registerEnum(L, CONST_ANI_TERRASTORMARROW);
+	registerEnum(L, CONST_ANI_FROSTSTORMARROW);
+	registerEnum(L, CONST_ANI_THUNDERSTORMARROW);
 	registerEnum(L, CONST_ANI_WEAPONTYPE);
 }
 
@@ -1735,4 +1741,20 @@ void LuaEnums::initWheelEnums(lua_State* L) {
 	for (const auto value : magic_enum::enum_values<WheelSpellBoost_t>()) {
 		registerMagicEnumNamespace(L, wheelNamespace, value);
 	}
+}
+
+// 15.25 Vocation Adjustments: posturas
+void LuaEnums::initStanceEnums(lua_State* L) {
+	registerEnum(L, STANCE_NONE);
+	registerEnum(L, STANCE_PROTECTOR);
+	registerEnum(L, STANCE_BLOOD_RAGE);
+	registerEnum(L, STANCE_DIVINE_DEFIANCE);
+	registerEnum(L, STANCE_SHARPSHOOTER);
+	registerEnum(L, STANCE_EXPOSE_WEAKNESS);
+	registerEnum(L, STANCE_SAP_STRENGTH);
+	registerEnum(L, STANCE_MASTER_OF_FLAMES);
+	registerEnum(L, STANCE_MASTER_OF_THUNDER);
+	registerEnum(L, STANCE_MASTER_OF_DECAY);
+	registerEnum(L, STANCE_SHARED_CONSERVATION);
+	registerEnum(L, STANCE_ELEMENTAL_SYNTHESIS);
 }

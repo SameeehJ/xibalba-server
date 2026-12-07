@@ -32,6 +32,7 @@ void SpellFunctions::init(lua_State* L) {
 	Lua::registerMethod(L, "Spell", "cooldown", SpellFunctions::luaSpellCooldown);
 	Lua::registerMethod(L, "Spell", "groupCooldown", SpellFunctions::luaSpellGroupCooldown);
 	Lua::registerMethod(L, "Spell", "level", SpellFunctions::luaSpellLevel);
+	Lua::registerMethod(L, "Spell", "basePower", SpellFunctions::luaSpellBasePower);
 	Lua::registerMethod(L, "Spell", "magicLevel", SpellFunctions::luaSpellMagicLevel);
 	Lua::registerMethod(L, "Spell", "mana", SpellFunctions::luaSpellMana);
 	Lua::registerMethod(L, "Spell", "manaPercent", SpellFunctions::luaSpellManaPercent);
@@ -55,6 +56,7 @@ void SpellFunctions::init(lua_State* L) {
 	// Only for InstantSpell.
 	Lua::registerMethod(L, "Spell", "words", SpellFunctions::luaSpellWords);
 	Lua::registerMethod(L, "Spell", "needDirection", SpellFunctions::luaSpellNeedDirection);
+	Lua::registerMethod(L, "Spell", "needPosition", SpellFunctions::luaSpellNeedPosition);
 	Lua::registerMethod(L, "Spell", "hasParams", SpellFunctions::luaSpellHasParams);
 	Lua::registerMethod(L, "Spell", "hasPlayerNameParam", SpellFunctions::luaSpellHasPlayerNameParam);
 	Lua::registerMethod(L, "Spell", "needCasterTargetOrDirection", SpellFunctions::luaSpellNeedCasterTargetOrDirection);
@@ -401,6 +403,22 @@ int SpellFunctions::luaSpellLevel(lua_State* L) {
 	return 1;
 }
 
+int SpellFunctions::luaSpellBasePower(lua_State* L) {
+	// spell:basePower(power)  -- 15.25: "base power" de CipSoft, llega al callback de la formula
+	const auto &spell = Lua::getUserdataShared<Spell>(L, 1, "Spell");
+	if (spell) {
+		if (lua_gettop(L) == 1) {
+			lua_pushnumber(L, spell->getBasePower());
+		} else {
+			spell->setBasePower(Lua::getNumber<uint16_t>(L, 2));
+			Lua::pushBoolean(L, true);
+		}
+	} else {
+		lua_pushnil(L);
+	}
+	return 1;
+}
+
 int SpellFunctions::luaSpellMagicLevel(lua_State* L) {
 	// spell:magicLevel(lvl)
 	const auto &spell = Lua::getUserdataShared<Spell>(L, 1, "Spell");
@@ -715,6 +733,27 @@ int SpellFunctions::luaSpellWords(lua_State* L) {
 }
 
 // only for InstantSpells
+int SpellFunctions::luaSpellNeedPosition(lua_State* L) {
+	// spell:needPosition(bool)  -- 15.25: hechizos con mira (se lanzan en la casilla elegida)
+	const auto &spellBase = Lua::getUserdataShared<Spell>(L, 1, "Spell");
+	const auto &spell = std::static_pointer_cast<InstantSpell>(spellBase);
+	if (spell) {
+		if (spell->spellType != SPELL_INSTANT) {
+			lua_pushnil(L);
+			return 1;
+		}
+		if (lua_gettop(L) == 1) {
+			Lua::pushBoolean(L, spell->getNeedPosition());
+		} else {
+			spell->setNeedPosition(Lua::getBoolean(L, 2));
+			Lua::pushBoolean(L, true);
+		}
+	} else {
+		lua_pushnil(L);
+	}
+	return 1;
+}
+
 int SpellFunctions::luaSpellNeedDirection(lua_State* L) {
 	// spell:needDirection(bool)
 	const auto &spellBase = Lua::getUserdataShared<Spell>(L, 1, "Spell");

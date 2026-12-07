@@ -1388,11 +1388,12 @@ RaceType_t Monster::getRace() const {
 }
 
 float Monster::getMitigation() const {
-	float mitigation = m_monsterType->info.mitigation * getDefenseMultiplier();
+	// Vocation Adjustment 15.25: la mitigacion de los monstruos sube ~50% (x1.5) con tope 45 (antes 30).
+	float mitigation = m_monsterType->info.mitigation * getDefenseMultiplier() * 1.5f;
 	if (g_configManager().getBoolean(DISABLE_MONSTER_ARMOR)) {
 		mitigation += std::ceil(static_cast<float>(getDefense() + getArmor()) / 100.f) * getDefenseMultiplier() * 2.f;
 	}
-	return std::min<float>(mitigation, 30.f);
+	return std::min<float>(mitigation, 45.f);
 }
 
 int32_t Monster::getArmor() const {
@@ -3476,11 +3477,8 @@ bool Monster::challengeCreature(const std::shared_ptr<Creature> &creature, int t
 	if (result) {
 		challengeFocusDuration = targetChangeCooldown;
 		targetChangeTicks = 0;
-		// Wheel of destiny
-		const auto &player = creature ? creature->getPlayer() : nullptr;
-		if (player && !player->isRemoved()) {
-			player->wheel().healIfBattleHealingActive();
-		}
+		// Vocation Adjustment 15.25: Battle Healing ya no cura al retar; ahora multiplica la curacion
+		// (Game::applyWheelOfDestinyHealing).
 	}
 	return result;
 }

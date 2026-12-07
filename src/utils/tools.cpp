@@ -9,6 +9,8 @@
 
 #include "utils/tools.hpp"
 
+#include <cmath>
+
 #include "core.hpp"
 #include "enums/object_category.hpp"
 #include "items/item.hpp"
@@ -452,6 +454,11 @@ std::mt19937 &getRandomGenerator() {
 	return generator;
 }
 
+int32_t getBaseDamageHealing(uint32_t level) {
+	const auto step = static_cast<int32_t>(std::floor((std::sqrt(2.0 * static_cast<double>(level) + 2025.0) + 5.0) / 10.0));
+	return static_cast<int32_t>(std::floor(static_cast<double>(level + 1000) / step)) + 50 * step - 450;
+}
+
 int32_t uniform_random(int32_t minNumber, int32_t maxNumber) {
 	static std::uniform_int_distribution<int32_t> uniformRand;
 	if (minNumber == maxNumber) {
@@ -857,6 +864,11 @@ ShootTypeNames shootTypeNames = {
 	{ "diamondarrow", CONST_ANI_DIAMONDARROW },
 	{ "spectralbolt", CONST_ANI_SPECTRALBOLT },
 	{ "royalstar", CONST_ANI_ROYALSTAR },
+	{ "shatterstormarrow", CONST_ANI_SHATTERSTORMARROW },
+	{ "firestormarrow", CONST_ANI_FIRESTORMARROW },
+	{ "terrastormarrow", CONST_ANI_TERRASTORMARROW },
+	{ "froststormarrow", CONST_ANI_FROSTSTORMARROW },
+	{ "thunderstormarrow", CONST_ANI_THUNDERSTORMARROW },
 };
 
 CombatTypeNames combatTypeNames = {
@@ -1661,6 +1673,9 @@ SpellGroup_t stringToSpellGroup(const std::string &value) {
 	}
 	if (tmpStr == "virtue" || tmpStr == "11") {
 		return SPELLGROUP_VIRTUE;
+	}
+	if (tmpStr == "stance") {
+		return SPELLGROUP_STANCE;
 	}
 
 	return SPELLGROUP_NONE;

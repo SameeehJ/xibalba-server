@@ -147,8 +147,102 @@ int32_t Combat::getLevelFormula(const std::shared_ptr<Player> &player, const std
 		}
 	}
 
-	int32_t levelFormula = player->getLevel() * 2 + (player->getMagicLevel() + player->getSpecializedMagicLevel(damage.primary.type, true)) * 3;
+	int32_t levelFormula = getBaseDamageHealing(player->getLevel()) * 2 + (magicLevelSkill + player->getSpecializedMagicLevel(damage.primary.type, true)) * 3;
 	return levelFormula;
+}
+
+// Vocation Adjustment: Sorcerer ELEMENTAL stances (Master of Flames / Thunder / Decay).
+// Applies the per-element spell bonus and drives the "next off-element spell" conversion.
+// Only player spell casts (ORIGIN_SPELL) participate, so auto-attacks / fields / ticks are ignored.
+static void applyElementalStance(const std::shared_ptr<Player> &player, CombatDamage &damage) {
+	if (!player || damage.origin != ORIGIN_SPELL) {
+		return;
+	}
+	// Only aggressive elemental DAMAGE spells participate. Without this, a non-aggressive cast (heal /
+	// mana / utility) would consume the armed conversion and corrupt its combat type (turning the heal
+	// into COMBAT_FIREDAMAGE, which then drops the Wheel/Virtue heal bonuses).
+	if (damage.primary.type == COMBAT_HEALING || damage.primary.type == COMBAT_MANADRAIN || damage.primary.type == COMBAT_NONE) {
+		return;
+	}
+
+	const Stance_t stance = player->getElementalStance();
+	const bool flames = (stance == STANCE_MASTER_OF_FLAMES);
+	const bool thunder = (stance == STANCE_MASTER_OF_THUNDER);
+	const bool decay = (stance == STANCE_MASTER_OF_DECAY);
+	if (!flames && !thunder && !decay) {
+		return;
+	}
+
+	// Wheel "Lord of Destruction" (repurposed Drain Body stage, grade 0..3) scales the stance bonus.
+	// Grade 0 == no Lord of Destruction == the base values, so this stays fully backward-compatible.
+	uint8_t lod = player->wheel().getStage(WheelStage_t::DRAIN_BODY);
+	if (lod > 3) {
+		lod = 3;
+	}
+
+	// (A) Consume a pending conversion FIRST so the converted element also receives the bonus.
+	bool converted = false;
+	const CombatType_t pending = player->getPendingElementConversion();
+	if (pending != COMBAT_NONE && damage.primary.type != pending) {
+		damage.primary.type = pending;
+		if (damage.secondary.type != COMBAT_NONE) {
+			damage.secondary.type = pending;
+		}
+		player->setPendingElementConversion(COMBAT_NONE);
+		converted = true;
+	}
+
+	// (B) Apply the active stance's bonus when the (possibly converted) spell matches its element.
+	// Lord of Destruction adds, by grade: Flames +2/3/4% power, Thunder +2/3/4% crit chance,
+	// Decay +15/22.5/30% crit extra damage, on top of the base +4% / +4% / +30%.
+	static constexpr float flamesExtra[4] = { 0.0f, 0.02f, 0.03f, 0.04f };
+	static constexpr int32_t thunderExtra[4] = { 0, 200, 300, 400 };
+	static constexpr int32_t decayExtra[4] = { 0, 1500, 2250, 3000 };
+	if (flames && damage.primary.type == COMBAT_FIREDAMAGE) {
+		const float mult = 1.04f + flamesExtra[lod];
+		damage.primary.value = static_cast<int32_t>(damage.primary.value * mult);
+		if (damage.secondary.type == COMBAT_FIREDAMAGE) {
+			damage.secondary.value = static_cast<int32_t>(damage.secondary.value * mult);
+		}
+	} else if (thunder && damage.primary.type == COMBAT_ENERGYDAMAGE) {
+		damage.criticalChance += 400 + thunderExtra[lod]; // +4% base crit chance (+ Lord of Destruction)
+	} else if (decay && damage.primary.type == COMBAT_DEATHDAMAGE) {
+		damage.criticalDamage += 3000 + decayExtra[lod]; // +30% base crit extra (+ Lord of Destruction)
+	}
+
+	// (C) Arm a conversion for the NEXT spell, but ONLY when this spell was natively the stance's
+	// element (never off a freshly converted spell, otherwise every cast would chain-convert).
+	if (!converted) {
+		if ((flames && damage.primary.type == COMBAT_FIREDAMAGE)
+		    || (thunder && damage.primary.type == COMBAT_ENERGYDAMAGE)
+		    || (decay && damage.primary.type == COMBAT_DEATHDAMAGE)) {
+			player->setPendingElementConversion(damage.primary.type);
+		}
+	}
+}
+
+// Vocation Adjustment: Sorcerer CRIPPLING stances. Every enemy a player damages while the stance
+// is active receives a refreshing debuff condition (fixed subId -> re-hits refresh, never stack).
+// Sap Strength: the target deals -10% damage. Expose Weakness: the target takes +8% elemental
+// damage from EVERY attacker (modelled as negative absorb on the target).
+static void applyCripplingStanceAura(const std::shared_ptr<Player> &attackerPlayer, const std::shared_ptr<Creature> &target) {
+	if (!attackerPlayer || !target || !target->isAlive()) {
+		return;
+	}
+
+	const Stance_t stance = attackerPlayer->getStance();
+	if (stance == STANCE_SAP_STRENGTH) {
+		const auto condition = Condition::createCondition(CONDITIONID_COMBAT, CONDITION_ATTRIBUTES, 10000, 0, false, static_cast<uint32_t>(AttrSubId_t::SorcererSapStrengthAura));
+		condition->setParam(CONDITION_PARAM_BUFF_DAMAGEDEALT, 90); // deals 90% => -10% damage
+		target->addCombatCondition(condition, true);
+	} else if (stance == STANCE_EXPOSE_WEAKNESS) {
+		const auto condition = Condition::createCondition(CONDITIONID_COMBAT, CONDITION_ATTRIBUTES, 10000, 0, false, static_cast<uint32_t>(AttrSubId_t::SorcererExposeWeaknessAura));
+		condition->setParam(CONDITION_PARAM_ABSORB_FIREPERCENT, -8); // negative absorb => +8% taken
+		condition->setParam(CONDITION_PARAM_ABSORB_ICEPERCENT, -8);
+		condition->setParam(CONDITION_PARAM_ABSORB_ENERGYPERCENT, -8);
+		condition->setParam(CONDITION_PARAM_ABSORB_EARTHPERCENT, -8);
+		target->addCombatCondition(condition, true);
+	}
 }
 
 CombatDamage Combat::getCombatDamage(const std::shared_ptr<Creature> &creature, const std::shared_ptr<Creature> &target) const {
@@ -225,6 +319,12 @@ CombatDamage Combat::getCombatDamage(const std::shared_ptr<Creature> &creature, 
 			wheelSpell->getCombatDataAugment(casterPlayer, damage);
 			casterPlayer->weaponProficiency().applySpellAugment(damage, wheelSpell->getSpellId());
 		}
+	}
+
+	// Vocation Adjustment: Sorcerer elemental-stance bonus + next-spell conversion (covers every
+	// player spell formula, so it runs outside the value-callback branch above).
+	if (attackerPlayer) {
+		applyElementalStance(attackerPlayer, damage);
 	}
 
 	return damage;
@@ -912,8 +1012,22 @@ void Combat::CombatHealthFunc(const std::shared_ptr<Creature> &caster, const std
 		CombatConditionFunc(caster, target, params, &damage);
 		CombatDispelFunc(caster, target, params, nullptr);
 
+		// Vocation Adjustment: Sorcerer crippling-stance auras debuff every enemy the player damages
+		// (spells, runes AND auto-attacks), only on aggressive non-healing hits that dealt damage.
+		if (attackerPlayer && params.aggressive && damage.primary.type != COMBAT_HEALING && (damage.primary.value != 0 || damage.secondary.value != 0)) {
+			applyCripplingStanceAura(attackerPlayer, target);
+		}
+
 		if (!targetMonster || !attackerPlayer) {
 			return;
+		}
+
+		// Vocation Adjustment: on multi-target (AoE) hits only proc Fatal Hold on the locked main target.
+		if (damage.affected > 1) {
+			const auto &lockedFatalTarget = attackerPlayer->getAttackedCreature();
+			if (lockedFatalTarget && target != lockedFatalTarget) {
+				return;
+			}
 		}
 
 		const uint16_t playerCharmRaceid = attackerPlayer->parseRacebyCharm(CHARM_FATAL);
@@ -1979,6 +2093,22 @@ uint32_t ValueCallback::getMagicLevelSkill(const std::shared_ptr<Player> &player
 	return magicLevelSkill + player->getSpecializedMagicLevel(damage.primary.type, true);
 }
 
+static uint16_t getSpellBasePowerFromDamage(const CombatDamage &damage) {
+	if (!damage.instantSpellName.empty()) {
+		if (const auto &instantSpell = g_spells().getInstantSpellByName(damage.instantSpellName)) {
+			return instantSpell->getBasePower();
+		}
+	}
+
+	if (!damage.runeSpellName.empty()) {
+		if (const auto &runeSpell = g_spells().getRuneSpellByName(damage.runeSpellName)) {
+			return runeSpell->getBasePower();
+		}
+	}
+
+	return 0;
+}
+
 void ValueCallback::getMinMaxValues(const std::shared_ptr<Player> &player, CombatDamage &damage, bool useCharges) const {
 	// onGetPlayerMinMaxValues(...)
 	if (!LuaScriptInterface::reserveScriptEnv()) {
@@ -2008,15 +2138,16 @@ void ValueCallback::getMinMaxValues(const std::shared_ptr<Player> &player, Comba
 
 	switch (type) {
 		case COMBAT_FORMULA_LEVELMAGIC: {
-			// onGetPlayerMinMaxValues(player, level, maglevel)
+			// onGetPlayerMinMaxValues(player, level, maglevel, basePower)
 			lua_pushnumber(L, player->getLevel());
 			lua_pushnumber(L, getMagicLevelSkill(player, damage));
-			parameters += 2;
+			lua_pushnumber(L, getSpellBasePowerFromDamage(damage));
+			parameters += 3;
 			break;
 		}
 
 		case COMBAT_FORMULA_SKILL: {
-			// onGetPlayerMinMaxValues(player, attackSkill, attackValue, attackFactor)
+			// onGetPlayerMinMaxValues(player, attackSkill, attackValue, attackFactor, basePower)
 			const auto &tool = player->getWeapon();
 			const auto &weapon = g_weapons().getWeapon(tool);
 			int32_t attackSkill = 0;
@@ -2028,7 +2159,8 @@ void ValueCallback::getMinMaxValues(const std::shared_ptr<Player> &player, Comba
 			lua_pushnumber(L, attackSkill);
 			lua_pushnumber(L, attackValue);
 			lua_pushnumber(L, attackFactor);
-			parameters += 3;
+			lua_pushnumber(L, getSpellBasePowerFromDamage(damage));
+			parameters += 4;
 			break;
 		}
 

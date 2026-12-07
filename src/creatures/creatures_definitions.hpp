@@ -771,6 +771,8 @@ enum SpellGroup_t : uint8_t {
 	SPELLGROUP_BURSTS_OF_NATURE = 9,
 	SPELLGROUP_GREAT_BEAMS = 10,
 	SPELLGROUP_VIRTUE = 11,
+	// 15.25: las posturas (stances) comparten el grupo de las virtudes del monk
+	SPELLGROUP_STANCE = SPELLGROUP_VIRTUE,
 };
 
 enum ChannelEvent_t : uint8_t {
@@ -1541,6 +1543,27 @@ enum class CreatureIconQuests_t {
 	Hazard,
 	BrownSkull,
 	BloodDrop,
+};
+
+// 15.25 Vocation Adjustments: posturas (stances) de las vocaciones
+enum Stance_t : uint8_t {
+	STANCE_NONE = 0,
+	// Knight (single slot)
+	STANCE_PROTECTOR = 1, // client spell id 132
+	STANCE_BLOOD_RAGE = 2, // client spell id 133
+	// Paladin (single slot)
+	STANCE_DIVINE_DEFIANCE = 3, // client spell id 314
+	STANCE_SHARPSHOOTER = 4, // client spell id 313
+	// Sorcerer CRIPPLING slot
+	STANCE_EXPOSE_WEAKNESS = 5, // client spell id 312
+	STANCE_SAP_STRENGTH = 6, // client spell id 311
+	// Sorcerer ELEMENTAL slot
+	STANCE_MASTER_OF_FLAMES = 7, // client spell id 304
+	STANCE_MASTER_OF_THUNDER = 8, // client spell id 305
+	STANCE_MASTER_OF_DECAY = 9, // client spell id 306
+	// Druid (single slot)
+	STANCE_SHARED_CONSERVATION = 10, // client spell id 309
+	STANCE_ELEMENTAL_SYNTHESIS = 11, // client spell id 319
 };
 
 struct CreatureIcon {

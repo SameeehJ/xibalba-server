@@ -7895,6 +7895,19 @@ bool Game::combatBlockHit(CombatDamage &damage, const std::shared_ptr<Creature> 
 		}
 	}
 
+	// Vocation Adjustment 15.25: Divine Defiance (paladin) esquiva 15% de los ataques que no vienen
+	// de una casilla junto a el (o de otro piso).
+	if (targetPlayer && attacker && targetPlayer->getStance() == STANCE_DIVINE_DEFIANCE) {
+		const Position &ap = attacker->getPosition();
+		const Position &tp = targetPlayer->getPosition();
+		const bool nonAdjacent = Position::getDistanceZ(ap, tp) != 0 || Position::getDistanceX(ap, tp) > 1 || Position::getDistanceY(ap, tp) > 1;
+		if (nonAdjacent && uniform_random(0, 10000) < 1500) {
+			InternalGame::sendBlockEffect(BLOCK_DODGE, damage.primary.type, target->getPosition(), attacker);
+			targetPlayer->sendTextMessage(MESSAGE_ATTENTION, "You dodged an attack.");
+			return true;
+		}
+	}
+
 	bool canHeal = false;
 	CombatDamage damageHeal;
 	damageHeal.primary.type = COMBAT_HEALING;
@@ -8271,6 +8284,21 @@ void Game::applyWheelOfDestinyHealing(CombatDamage &damage, const std::shared_pt
 			damage.secondary.value += attackerPlayer->wheel().getStat(WheelStat_t::HEALING);
 		}
 
+		// Vocation Adjustment 15.25: Battle Healing sube la curacion de hechizos y runas propias +10%
+		// (+30% con escudo). No cuenta pociones ni curaciones de sobrevivir.
+		if ((!damage.instantSpellName.empty() || !damage.runeSpellName.empty()) && attackerPlayer->wheel().getInstant("Battle Healing")) {
+			const double battleHealingFactor = attackerPlayer->hasRealShield() ? 1.30 : 1.10;
+			damage.primary.value = static_cast<int32_t>(std::round(damage.primary.value * battleHealingFactor));
+			if (damage.secondary.value != 0) {
+				damage.secondary.value = static_cast<int32_t>(std::round(damage.secondary.value * battleHealingFactor));
+			}
+		}
+
+		// Vocation Adjustment 15.25: aura de virtud del monk -> un druid cerca cura +12% con hechizos y runas.
+		if ((attackerPlayer->getMonkAuraVocMask() & (1u << VOCATION_DRUID)) && (!damage.instantSpellName.empty() || !damage.runeSpellName.empty())) {
+			damage.primary.value = static_cast<int32_t>(damage.primary.value * 1.12);
+		}
+
 		if (damage.healingLink > 0) {
 			CombatDamage tmpDamage;
 			tmpDamage.primary.value = (damage.primary.value * damage.healingLink) / 100;
@@ -8280,6 +8308,21 @@ void Game::applyWheelOfDestinyHealing(CombatDamage &damage, const std::shared_pt
 
 		if (attackerPlayer->wheel().getInstant("Blessing of the Grove")) {
 			damage.primary.value += (damage.primary.value * attackerPlayer->wheel().checkBlessingGroveHealingByTarget(target)) / 100.;
+
+			// Vocation Adjustment 15.25: con Blessing of the Grove las curaciones de hechizo pueden ser
+			// criticas (probabilidad y dano extra de critico del jugador).
+			if (damage.origin == ORIGIN_SPELL) {
+				const int32_t critChance = attackerPlayer->getSkillLevel(SKILL_CRITICAL_HIT_CHANCE);
+				const int32_t critExtra = attackerPlayer->getSkillLevel(SKILL_CRITICAL_HIT_DAMAGE);
+				if (critChance != 0 && (uniform_random(1, 100) * 100) <= critChance) {
+					const double critMult = 1.0 + static_cast<double>(critExtra) / 10000.0;
+					damage.primary.value = static_cast<int32_t>(damage.primary.value * critMult);
+					if (damage.secondary.value != 0) {
+						damage.secondary.value = static_cast<int32_t>(damage.secondary.value * critMult);
+					}
+					damage.critical = true;
+				}
+			}
 		}
 	}
 }
@@ -8337,6 +8380,29 @@ int32_t Game::applyHealthChange(const CombatDamage &damage, const std::shared_pt
 				targetHealth = target->getHealth();
 			}
 		}
+
+		// Vocation Adjustment 15.25: Mana Buffer (sorcerer y druid). Si el golpe los mataria, lo que
+		// sobra se paga con mana x8 (mas 25% del mana maximo, maximo una vez cada 2 s) y quedan en 1 de
+		// vida. Si no alcanza el mana, mueren normal.
+		const auto &targetVocation = targetPlayer->getVocation();
+		if (targetVocation && (targetVocation->getBaseId() == VOCATION_SORCERER || targetVocation->getBaseId() == VOCATION_DRUID)
+		    && (damage.primary.value + damage.secondary.value) >= targetHealth) {
+			const int32_t overkill = (damage.primary.value + damage.secondary.value) - targetHealth + 1;
+			const bool taxReady = targetPlayer->getManaBufferTaxTime() <= OTSYS_TIME();
+			const int32_t manaCost = overkill * 8 + (taxReady ? static_cast<int32_t>(targetPlayer->getMaxMana() * 0.25) : 0);
+			if (manaCost > 0 && targetPlayer->getMana() >= static_cast<uint32_t>(manaCost)) {
+				CombatDamage manaDrain;
+				manaDrain.origin = ORIGIN_NONE;
+				manaDrain.primary.value = -manaCost;
+				manaDrain.primary.type = COMBAT_MANADRAIN;
+				if (g_game().combatChangeMana(targetPlayer, targetPlayer, manaDrain)) {
+					if (taxReady) {
+						targetPlayer->setManaBufferTaxTime(OTSYS_TIME() + 2000);
+					}
+					targetPlayer->setManaBufferSurvived(true);
+				}
+			}
+		}
 	}
 	return targetHealth;
 }
@@ -8380,6 +8446,10 @@ bool Game::combatChangeHealth(const std::shared_ptr<Creature> &attacker, const s
 		realHealthChange = target->getHealth() - realHealthChange;
 
 		if (realHealthChange > 0 && !target->isInGhostMode()) {
+			// Vocation Adjustment 15.25: curacion critica (Blessing of the Grove) con su efecto.
+			if (damage.critical) {
+				addMagicEffect(targetPos, CONST_ME_CRITICAL_DAMAGE, attacker);
+			}
 			if (targetPlayer) {
 				targetPlayer->updateImpactTracker(COMBAT_HEALING, realHealthChange);
 			}
@@ -8539,6 +8609,78 @@ bool Game::combatChangeHealth(const std::shared_ptr<Creature> &attacker, const s
 			damage.primary.value *= target->getBuff(BUFF_DAMAGERECEIVED) / 100.;
 			damage.secondary.value *= target->getBuff(BUFF_DAMAGERECEIVED) / 100.;
 		}
+		// Vocation Adjustment: Combat Mastery (Knight wheel, reworked). Deal +1% damage per (12/10/8)%
+		// of the TARGET's missing HP (doubled with a two-handed weapon); take -1% per (12/10/8)% of
+		// OWN missing HP (doubled with a shield, reduction capped at 50%). Threshold 12/10/8 = stage 1/2/3.
+		if (damage.origin != ORIGIN_NONE && damage.primary.type != COMBAT_HEALING) {
+			if (attackerPlayer && target && target->getMaxHealth() > 0) {
+				const uint8_t stage = attackerPlayer->wheel().getStage(WheelStage_t::COMBAT_MASTERY);
+				if (stage > 0) {
+					const int32_t threshold = stage >= 3 ? 8 : (stage >= 2 ? 10 : 12);
+					const int32_t targetMissingPct = ((target->getMaxHealth() - target->getHealth()) * 100) / target->getMaxHealth();
+					int32_t bonusPct = targetMissingPct / threshold;
+					const auto &weapon = attackerPlayer->getWeapon();
+					if (weapon && (weapon->getSlotPosition() & SLOTP_TWO_HAND)) {
+						bonusPct *= 2;
+					}
+					if (bonusPct > 0) {
+						damage.primary.value += (damage.primary.value * bonusPct) / 100.;
+						damage.secondary.value += (damage.secondary.value * bonusPct) / 100.;
+					}
+				}
+			}
+			if (targetPlayer && targetPlayer->getMaxHealth() > 0) {
+				const uint8_t stage = targetPlayer->wheel().getStage(WheelStage_t::COMBAT_MASTERY);
+				if (stage > 0) {
+					const int32_t threshold = stage >= 3 ? 8 : (stage >= 2 ? 10 : 12);
+					const int32_t ownMissingPct = ((targetPlayer->getMaxHealth() - targetPlayer->getHealth()) * 100) / targetPlayer->getMaxHealth();
+					int32_t reductionPct = ownMissingPct / threshold;
+					if (targetPlayer->hasRealShield()) {
+						reductionPct *= 2;
+					}
+					if (reductionPct > 50) {
+						reductionPct = 50;
+					}
+					if (reductionPct > 0) {
+						damage.primary.value -= (damage.primary.value * reductionPct) / 100.;
+						damage.secondary.value -= (damage.secondary.value * reductionPct) / 100.;
+					}
+				}
+			}
+		}
+
+		// Vocation Adjustment: Monk virtue auras (interpretation A — a party member near a monk gets the
+		// buff for THEIR OWN vocation; the serene monk gets the union). Knight: -3% damage received.
+		// Paladin: +6% auto-attack (melee/ranged). Sorcerer: +6% spell & rune.
+		if (damage.origin != ORIGIN_NONE && damage.primary.type != COMBAT_HEALING) {
+			if (targetPlayer) {
+				if (targetPlayer->getMonkAuraVocMask() & (1u << VOCATION_KNIGHT)) {
+					damage.primary.value *= 0.97;
+					damage.secondary.value *= 0.97;
+				}
+				// Way of the Monk: a monk takes -2% per honoured shrine vs melee auto-attacks (capped 20%).
+				// 5 = monk base vocation id (per the serene-tick convention in checkImbuementsAndSereneStatus).
+				if (damage.origin == ORIGIN_MELEE && targetPlayer->getVocation() && targetPlayer->getPlayerVocationEnum() == Vocation_t::VOCATION_MONK_CIP) {
+					const int32_t shrineReduction = std::min<int32_t>(targetPlayer->getMonkShrineCount() * 2, 20);
+					if (shrineReduction > 0) {
+						damage.primary.value -= (damage.primary.value * shrineReduction) / 100.;
+						damage.secondary.value -= (damage.secondary.value * shrineReduction) / 100.;
+					}
+				}
+			}
+			if (attackerPlayer) {
+				const uint8_t auraMask = attackerPlayer->getMonkAuraVocMask();
+				if ((auraMask & (1u << VOCATION_PALADIN)) && (damage.origin == ORIGIN_MELEE || damage.origin == ORIGIN_RANGED)) {
+					damage.primary.value *= 1.06;
+					damage.secondary.value *= 1.06;
+				}
+				if ((auraMask & (1u << VOCATION_SORCERER)) && damage.origin == ORIGIN_SPELL) {
+					damage.primary.value *= 1.06;
+					damage.secondary.value *= 1.06;
+				}
+			}
+		}
+
 		auto healthChange = damage.primary.value + damage.secondary.value;
 		if (healthChange == 0) {
 			return true;
@@ -8590,14 +8732,19 @@ bool Game::combatChangeHealth(const std::shared_ptr<Creature> &attacker, const s
 		std::stringstream ss;
 
 		if (target->hasCondition(CONDITION_MANASHIELD) && damage.primary.type != COMBAT_UNDEFINEDDAMAGE) {
-			int32_t manaDamage = std::min<int32_t>(target->getMana(), healthChange);
 			uint32_t manaShield = target->getManaShield();
+			// Vocation Adjustment 15.25: el energy ring (escudo de mana del equipo, getManaShield()==0)
+			// cuesta 2 de mana por punto de dano; el Magic Shield del hechizo sigue 1:1.
+			const int32_t manaCostPerDamage = (manaShield == 0) ? 2 : 1;
+			int32_t absorbedDamage = std::min<int32_t>(target->getMana() / manaCostPerDamage, healthChange);
+			int32_t manaDamage = absorbedDamage * manaCostPerDamage;
 			if (manaShield > 0) {
 				if (manaShield > manaDamage) {
 					target->setManaShield(manaShield - manaDamage);
 					manaShield = manaShield - manaDamage;
 				} else {
 					manaDamage = manaShield;
+					absorbedDamage = manaDamage;
 					target->removeCondition(CONDITION_MANASHIELD);
 					manaShield = 0;
 				}
@@ -8613,7 +8760,8 @@ bool Game::combatChangeHealth(const std::shared_ptr<Creature> &attacker, const s
 						if (healthChange == 0) {
 							return true;
 						}
-						manaDamage = std::min<int32_t>(target->getMana(), healthChange);
+						absorbedDamage = std::min<int32_t>(target->getMana() / manaCostPerDamage, healthChange);
+						manaDamage = absorbedDamage * manaCostPerDamage;
 					}
 				}
 
@@ -8680,7 +8828,7 @@ bool Game::combatChangeHealth(const std::shared_ptr<Creature> &attacker, const s
 					tmpPlayer->sendTextMessage(message);
 				}
 
-				damage.primary.value -= manaDamage;
+				damage.primary.value -= absorbedDamage;
 				if (damage.primary.value < 0) {
 					damage.secondary.value = std::max<int32_t>(0, damage.secondary.value + damage.primary.value);
 					damage.primary.value = 0;
@@ -8725,6 +8873,10 @@ bool Game::combatChangeHealth(const std::shared_ptr<Creature> &attacker, const s
 		}
 
 		targetHealth = applyHealthChange(damage, target);
+		if (targetPlayer && targetPlayer->consumeManaBufferSurvived()) {
+			// Mana Buffer: el golpe se pago con mana; solo baja la vida hasta 1.
+			targetHealth = std::max<int32_t>(0, target->getHealth() - 1);
+		}
 		if (damage.primary.value >= targetHealth) {
 			damage.primary.value = targetHealth;
 			damage.secondary.value = 0;
@@ -8974,6 +9126,13 @@ void Game::applyCharmRune(
 	const std::shared_ptr<Monster> &targetMonster, const std::shared_ptr<Player> &attackerPlayer, const std::shared_ptr<Creature> &target, const int32_t &realDamage
 ) const {
 	if (!targetMonster || !attackerPlayer) {
+		return;
+	}
+
+	// Vocation Adjustment 15.25: los charms ofensivos solo salen en el objetivo principal, no en
+	// cada criatura de un golpe de area.
+	const auto &lockedTarget = attackerPlayer->getAttackedCreature();
+	if (lockedTarget && target != lockedTarget) {
 		return;
 	}
 

@@ -83,6 +83,7 @@ private:
 	 * @param L The Lua state pointer.
 	 */
 	static void initVirtueEnums(lua_State* L);
+	static void initStanceEnums(lua_State* L);
 	/**
 	 * @brief Registers all enum values of MonkSpell_t into the Lua environment.
 	 *

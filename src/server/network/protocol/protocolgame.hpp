@@ -602,6 +602,7 @@ private:
 	 * @param value The value associated with the monk data type (e.g., on/off or specific level).
 	 */
 	void sendMonkData(MonkData_t type, uint8_t value);
+	void sendStanceProtocol(const std::vector<uint16_t> &spellIds);
 	/**
 	 * @brief Parses and updates the "Aim At Target" spell state sent by the client.
 	 *

@@ -148,7 +148,8 @@ TalkActionResult_t Spells::playerSaySpell(const std::shared_ptr<Player> &player,
 		return TALKACTION_FAILED;
 	}
 
-	if (instantSpell->playerCastInstant(player, param)) {
+	const Position spellAimPos = player->hasSpellAimPosition() ? player->getSpellAimPosition() : Position();
+	if (instantSpell->playerCastInstant(player, param, spellAimPos)) {
 		words = instantSpell->getWords();
 
 		if (instantSpell->getHasParam() && !param.empty()) {
@@ -876,6 +877,10 @@ void Spell::applyCooldownConditions(const std::shared_ptr<Player> &player) const
 			spellSecondaryGroupCooldown -= getWheelOfDestinyBoost(WheelSpellBoost_t::SECONDARY_GROUP_COOLDOWN, spellGrade);
 		}
 		spellSecondaryGroupCooldown -= player->wheel().getSpellBonus(name, WheelSpellBoost_t::SECONDARY_GROUP_COOLDOWN);
+		// Vocation Adjustment: Focus Mastery additionally reduces the focus-spell group cooldown by 2s.
+		if (secondaryGroup == SPELLGROUP_FOCUS && player->wheel().getInstant("Focus Mastery")) {
+			spellSecondaryGroupCooldown -= 2000;
+		}
 		if (spellSecondaryGroupCooldown > 0) {
 			player->wheel().handleBeamMasteryCooldown(player, name, spellSecondaryGroupCooldown, rateCooldown);
 			const auto &condition = Condition::createCondition(CONDITIONID_DEFAULT, CONDITION_SPELLGROUPCOOLDOWN, spellSecondaryGroupCooldown / rateCooldown, 0, false, secondaryGroup);
@@ -990,6 +995,14 @@ uint32_t Spell::getLevel() const {
 
 void Spell::setLevel(uint32_t lvl) {
 	level = lvl;
+}
+
+uint16_t Spell::getBasePower() const {
+	return basePower;
+}
+
+void Spell::setBasePower(uint16_t power) {
+	basePower = power;
 }
 
 uint32_t Spell::getMagicLevel() const {
@@ -1168,7 +1181,7 @@ void Spell::setLockedPZ(bool b) {
 
 InstantSpell::InstantSpell() = default;
 
-bool InstantSpell::playerCastInstant(const std::shared_ptr<Player> &player, std::string &param) const {
+bool InstantSpell::playerCastInstant(const std::shared_ptr<Player> &player, std::string &param, const Position &to) const {
 	if (!playerSpellCheck(player)) {
 		return false;
 	}
@@ -1270,6 +1283,9 @@ bool InstantSpell::playerCastInstant(const std::shared_ptr<Player> &player, std:
 
 		if (needDirection) {
 			applyInstantSpellDirection(player, var, variantPosition, getSpellId());
+		} else if (needPosition && to.x != 0) {
+			// Vocation Adjustment 15.25: hechizos con mira se lanzan en la casilla que eligio el cliente.
+			var.pos = to;
 		}
 
 		if (!playerInstantSpellCheck(player, var.pos)) {
@@ -1398,6 +1414,14 @@ bool InstantSpell::getNeedDirection() const {
 
 void InstantSpell::setNeedDirection(bool n) {
 	needDirection = n;
+}
+
+bool InstantSpell::getNeedPosition() const {
+	return needPosition;
+}
+
+void InstantSpell::setNeedPosition(bool n) {
+	needPosition = n;
 }
 
 bool InstantSpell::getNeedCasterTargetOrDirection() const {

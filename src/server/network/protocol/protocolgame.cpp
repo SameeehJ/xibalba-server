@@ -2766,14 +2766,9 @@ void ProtocolGame::parseFightModes(NetworkMessage &msg) {
 		pvpMode = ExpertPvp::modeFromClientByte(msg.getByte()); // pvp mode introduced in 10.0
 	}
 
-	FightMode_t fightMode;
-	if (rawFightMode == 1) {
-		fightMode = FIGHTMODE_ATTACK;
-	} else if (rawFightMode == 2) {
-		fightMode = FIGHTMODE_BALANCED;
-	} else {
-		fightMode = FIGHTMODE_DEFENSE;
-	}
+	// 15.25 Vocation Adjustments: ya no hay modos de combate; siempre ataque (con +20%, getAttackFactor)
+	(void)rawFightMode;
+	const FightMode_t fightMode = FIGHTMODE_ATTACK;
 
 	g_game().playerSetFightModes(player->getID(), fightMode, rawChaseMode != 0, rawSecureMode != 0, pvpMode.mode);
 }
@@ -8741,6 +8736,9 @@ void ProtocolGame::sendAddCreature(const std::shared_ptr<Creature> &creature, co
 			sendMonkData(MonkData_t::Virtue, enumToValue(virtue != Virtue_t::None ? virtue : Virtue_t::Harmony));
 		}
 		sendMonkData(MonkData_t::Serenity, officialVocationData ? player->hasCondition(CONDITION_SERENE) : true);
+	} else {
+		// 15.25 Vocation Adjustments: posturas activas (las restaura login.lua; aqui va lo que haya)
+		player->sendStanceProtocol();
 	}
 
 	if (version >= 1100) {
@@ -12190,6 +12188,23 @@ void ProtocolGame::sendMonkData(MonkData_t type, uint8_t value) {
 		msg.addByte(value);
 	}
 
+	writeToOutputBuffer(msg);
+}
+
+void ProtocolGame::sendStanceProtocol(const std::vector<uint16_t> &spellIds) {
+	// 15.25 Vocation Adjustments: lista de posturas activas. Usa el mismo paquete que la virtud del
+	// monk (0xC1 / 0x02: cantidad + un u16 por hechizo), que el cliente oficial marca en la barra.
+	if (!hasProtocolFeature(protocolProfile, ProtocolFeature::OfficialVocationSpecificPlayerData)) {
+		return;
+	}
+
+	NetworkMessage msg;
+	msg.addByte(0xC1); // VocationSpecificPlayerData
+	msg.addByte(enumToValue(MonkData_t::Virtue));
+	msg.addByte(static_cast<uint8_t>(spellIds.size()));
+	for (const uint16_t spellId : spellIds) {
+		msg.add<uint16_t>(spellId);
+	}
 	writeToOutputBuffer(msg);
 }
 
