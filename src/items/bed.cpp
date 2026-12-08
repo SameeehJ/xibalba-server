@@ -109,7 +109,9 @@ bool BedItem::canUse(const std::shared_ptr<Player> &player) {
 		return false;
 	}
 
-	if (!isMovable() || !nextBedItem->isMovable() || !isBedComplete(nextBedItem)) {
+	// Xibalba: las camas del mapa (las de las casas) no se mueven en el appearances.dat del 15.x,
+	// asi que pedir que se puedan mover dejaba a nadie dormir en ellas. Basta con que la cama este completa.
+	if (!isBedComplete(nextBedItem)) {
 		return false;
 	}
 

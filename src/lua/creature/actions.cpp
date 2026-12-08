@@ -291,7 +291,13 @@ ReturnValue Actions::internalUseItem(const std::shared_ptr<Player> &player, cons
 		}
 	}
 
-	if (const auto &bed = item->getBed()) {
+	if (auto bed = item->getBed()) {
+		// Xibalba: tambien se puede usar la parte de los pies; se usa la almohada de esa cama
+		if (Item::items[bed->getID()].bedPart != BED_PILLOW_PART) {
+			if (const auto &pillow = bed->getNextBedItem(); pillow && Item::items[pillow->getID()].bedPart == BED_PILLOW_PART) {
+				bed = pillow;
+			}
+		}
 		if (!bed->canUse(player)) {
 			return RETURNVALUE_CANNOTUSETHISOBJECT;
 		}
