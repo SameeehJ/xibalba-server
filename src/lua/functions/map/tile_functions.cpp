@@ -49,6 +49,8 @@ void TileFunctions::init(lua_State* L) {
 
 	Lua::registerMethod(L, "Tile", "hasProperty", TileFunctions::luaTileHasProperty);
 	Lua::registerMethod(L, "Tile", "hasFlag", TileFunctions::luaTileHasFlag);
+	Lua::registerMethod(L, "Tile", "setFlag", TileFunctions::luaTileSetFlag);
+	Lua::registerMethod(L, "Tile", "resetFlag", TileFunctions::luaTileResetFlag);
 
 	Lua::registerMethod(L, "Tile", "queryAdd", TileFunctions::luaTileQueryAdd);
 	Lua::registerMethod(L, "Tile", "addItem", TileFunctions::luaTileAddItem);
@@ -580,6 +582,31 @@ int TileFunctions::luaTileGetThingIndex(lua_State* L) {
 	const auto &thing = Lua::getThing(L, 2);
 	if (thing) {
 		lua_pushnumber(L, tile->getThingIndex(thing));
+	} else {
+		lua_pushnil(L);
+	}
+	return 1;
+}
+
+int TileFunctions::luaTileSetFlag(lua_State* L) {
+	// tile:setFlag(flag)
+	// Xibalba-OT: marca casillas del mapa al arrancar (p. ej. zona de proteccion en la llegada de un teleport).
+	const auto &tile = Lua::getUserdataShared<Tile>(L, 1, "Tile");
+	if (tile) {
+		tile->setFlag(Lua::getNumber<uint32_t>(L, 2));
+		Lua::pushBoolean(L, true);
+	} else {
+		lua_pushnil(L);
+	}
+	return 1;
+}
+
+int TileFunctions::luaTileResetFlag(lua_State* L) {
+	// tile:resetFlag(flag)
+	const auto &tile = Lua::getUserdataShared<Tile>(L, 1, "Tile");
+	if (tile) {
+		tile->resetFlag(Lua::getNumber<uint32_t>(L, 2));
+		Lua::pushBoolean(L, true);
 	} else {
 		lua_pushnil(L);
 	}
