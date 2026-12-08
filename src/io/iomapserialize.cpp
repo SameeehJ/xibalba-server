@@ -156,7 +156,22 @@ bool IOMapSerialize::loadItem(PropStream &propStream, const std::shared_ptr<Cyli
 	}
 
 	const ItemType &iType = Item::items[id];
-	if (iType.isBed() || iType.movable || !tile || iType.isCarpet() || iType.isTrashHolder()) {
+	// Xibalba: decoraciones de la tienda que no se mueven (water floor y otras con "wrap" y "unmove")
+	// se guardan con la casa, pero al cargar se buscaban como si fueran del mapa y se perdian.
+	// Si el mapa no trae ya ese item en la casilla, se crea uno nuevo.
+	bool decoracionNueva = false;
+	if (tile && !iType.movable && iType.isWrappable() && !iType.isDoor() && !iType.isBed()) {
+		decoracionNueva = true;
+		if (const TileItemVector* tileItems = tile->getItemList()) {
+			for (const auto &findItem : *tileItems) {
+				if (findItem->getID() == id) {
+					decoracionNueva = false;
+					break;
+				}
+			}
+		}
+	}
+	if (decoracionNueva || iType.isBed() || iType.movable || !tile || iType.isCarpet() || iType.isTrashHolder()) {
 		// create a new item
 		auto item = Item::CreateItem(id);
 		if (item) {
